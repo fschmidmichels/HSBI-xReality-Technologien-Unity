@@ -1,0 +1,9 @@
+var pl = UnityEngine.Object.FindFirstObjectByType<MRLanePlacement>();
+var lc = UnityEngine.Object.FindFirstObjectByType<LaneControls>();
+var b = lc.ball;
+var root = pl.transform;
+b.position = root.TransformPoint(new Vector3(0.05f, 0.12f, -0.3f));
+b.transform.position = b.position;
+b.linearVelocity = root.forward * 7.5f;
+b.angularVelocity = Vector3.zero;
+return "geworfen von " + b.position.ToString("F2") + " v=" + b.linearVelocity.ToString("F2");

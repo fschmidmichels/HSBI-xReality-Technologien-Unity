@@ -32,6 +32,7 @@ Jede Datei zeigt den **letzten Stand**, mit dem sie ausgeführt wurde. Einige We
 | `Assets/Bowling/Scripts/ScoreHistory.cs`, Objekt `ScoreHistoryBoard` | Liste der letzten 10 Frame-Scores links neben der Score-Anzeige |
 | `Assets/Bowling/Scripts/BallReturn.cs` | Kugelrückholung und Wurfzählung an `PitZone` |
 | `Assets/Bowling/LICENSE_VRTK.md` | MIT-Lizenz der VRTK-Inhalte |
+| `Assets/Scenes/BowlingMR.unity`, `Assets/Bowling/Scripts/MR/MRLanePlacement.cs` | Mixed-Reality-Variante: Bahn im gescannten Raum platzieren (Schritt 30) |
 
 ## Schritt 1 – Projekt und Szene untersuchen
 
@@ -484,7 +485,74 @@ Test im Play Mode:
 
 ![Liste der Frames links neben der Score-Anzeige (Zoom)](Bilder/frames_liste.png)
 
+## Schritt 30 – Mixed-Reality-Szene `BowlingMR` mit Platzierung im gescannten Raum
+
+Skripte: [`51_MR_Szene_bauen.csx`](Skripte/51_MR_Szene_bauen.csx) (Aufbau, ausgeführt mit `unity command script run --file <Kopie>.cs --entry MRSetup.Run`, da mit `using`-Zeilen), [`52_MR_Test_Neuplatzierung.csx`](Skripte/52_MR_Test_Neuplatzierung.csx), [`53_MR_Test_Wurf.csx`](Skripte/53_MR_Test_Wurf.csx)
+
+Neue Szene `Assets/Scenes/BowlingMR.unity` als Kopie von `BowlingVR`. `BowlingVR` bleibt unverändert.
+
+**Weggelassen:** `BowlingHall` (Wände, Decke, Masking Unit, Deckenleuchten, gebackene Lichter, Light- und Reflection-Probes), `BowlingLane/Hall` (Hallenboden, Flächen neben der Bahn, Rückwand), `Teleport NavMesh`, `Teleport Physics Blocker`, `TestBall`, `Global Volume`, `[BuildingBlock] Spatial Audio`. Die gebackenen Lightmaps sind nicht verknüpft. `BowlingLane` ist dafür entpackt (kein Prefab mehr in dieser Szene).
+
+**Licht:** Nur noch das Directional Light, umbenannt in `ShadowLight (Directional)`, auf *Realtime* mit weichen Schatten für Kugel und Pins.
+
+**Passthrough und Rig:**
+- `OVRManager.isInsightPassthroughEnabled = true`, neues Objekt `[MR] Passthrough` mit `OVRPassthroughLayer` (Underlay). Die Augenkameras löschen mit transparentem Schwarz.
+- *Scene*-Berechtigung wird beim Start angefragt (`requestScenePermissionOnStartup`). *Scene Support* stand im Projekt schon auf *Required*. Die Berechtigungen ergänzt das Meta SDK beim Build im erzeugten Manifest, `Assets/Plugins/Android/AndroidManifest.xml` blieb unverändert.
+- Camera Rig auf den Ursprung, `Locomotor` deaktiviert. Teleport und Drehen würden die virtuelle Bahn gegenüber dem echten Raum verschieben.
+
+**MRUK** (Mixed Reality Utility Kit): Objekt `MRUK`, Datenquelle *DeviceWithPrefabFallback*, World Lock an. Auf der Quest wird der Raum aus dem Space Setup geladen. Im Editor ohne Brille lädt MRUK ersatzweise den Beispielraum `LivingRoom00`.
+
+**`BowlingSetup`:** Neues Wurzelobjekt, Ursprung = Mitte der Foul-Linie, Bahn in +z. Darunter liegen `BowlingLane`, `BallRack`, `BowlingBall`, `ScoreBoard`, `ScoreHistoryBoard`, `EvaluationAudio`, die drei Buttons und `OnboardingHint`. Static-Flags sind entfernt, sonst würde Static Batching das Verschieben zur Laufzeit verhindern.
+
+**`Assets/Bowling/Scripts/MR/MRLanePlacement.cs`** an `BowlingSetup`:
+
+| Zustand | Bedienung | Wirkung |
+|---|---|---|
+| Raum laden | – | Pins und Kugel eingefroren (`LockKinematic`), Kugel nicht greifbar. Ohne Raum nach 8 s Platzierung auf Bodenhöhe 0 |
+| Automatisch | nach dem Laden, oder **B** während der manuellen Platzierung | Der Spieler bleibt stehen. Von seiner Position aus werden 72 Strahlen in 0,5 m Höhe gegen den Raum geschickt (`MRUKRoom.Raycast`). Die Bahn zeigt in die Richtung mit dem meisten Platz, bei Gleichstand eher in Blickrichtung. Foul-Linie 1,5 m vor dem Spieler auf der Höhe des echten Bodens (`room.FloorAnchor`) |
+| Manuell | **B** (rechter Controller) | Strahl vom rechten Controller auf den Boden (`MRUKRoom.Raycast` mit `LabelFilter` *FLOOR*). Die Foul-Linie folgt dem Zielpunkt, die Bahn zeigt vom Spieler weg. **Rechter Stick** links/rechts dreht, **A** bestätigt |
+| Bestätigen | – | Pins und Kugel in ihre Startlage relativ zur Bahn, `PinGroup.SavePositions()`, `LaneControls.SaveBallStartPose()`, Physik frei, neues Spiel (`ResetGame`) |
+| Gespielt | – | Sicherheitsnetz: Fällt die Kugel neben dem Anlauf 2 m unter den Boden, kommt sie auf die Ablage zurück |
+
+Ein Hinweistext `PlacementHint` links vom Standplatz zeigt die Bedienung, `PlacementRay` ist der Zielstrahl (Material `PlacementRay`).
+
+**Änderung in `LaneControls.cs`:** Neue öffentliche Methode `SaveBallStartPose()`. `Start()` ruft sie auf, das Verhalten in `BowlingVR` ist unverändert.
+
+Die Bahn ist 1:1 so lang wie eine echte Bahn (ca. 20 m) und ragt durch die Wände des Raums. Rinnen und Pit liegen unter dem echten Boden.
+
+Test im Play Mode (ohne Brille, Beispielraum `LivingRoom00`):
+- Automatische Platzierung: Bahn bei z = 1,5 vor dem Spieler, keine Fehler in der Konsole außer den Meldungen zur fehlenden Quest-Link-Verbindung.
+- Neu platziert mit Foul-Linie bei (2 / 0 / −1) und 135° Drehung: Pins und Ablage stehen richtig, ein Wurf mit 7,5 m/s entlang der Bahn warf 8 Pins um, Score 8.
+- Kugel neben die Bahn gelegt: Sie fiel und lag danach wieder auf der Ablage.
+
+![Platzierte Bahn (Kontrollbild ohne Passthrough)](Bilder/mr_bahn_platziert.png)
+
+## Schritt 31 – Hauptmenü als MR-Startszene
+
+Skript: [`54_Hauptmenue_bauen.csx`](Skripte/54_Hauptmenue_bauen.csx) (ausgeführt mit `unity command script run --file <Kopie>.cs --entry MenuSetup.Run`)
+
+Neue Szene `Assets/Scenes/Hauptmenue.unity`, aufgebaut aus `BowlingMR`. Übrig sind nur Camera Rig mit Interaction Rig, `[MR] Passthrough` und `Pointable Canvas Module`. Bahn, MRUK, Licht und Spiellogik sind entfernt.
+
+- **Menü `SceneMenu`:** World-Space-Canvas, 0,6 m × 0,52 m, mit Titel und drei Buttons **Bowling VR**, **Bowling MR** und **SampleScene**.
+- **Bedienung mit Händen und Controllern** über das Interaction SDK, eingerichtet mit `QuickActionsAPI.AddPokeCanvasInteraction` und `AddRayCanvasInteraction`:
+  - Antippen mit dem Finger oder der Controllerspitze (Poke).
+  - Mit dem Strahl zielen und mit Pinch bzw. Trigger auswählen (Ray).
+- **`Assets/Bowling/Scripts/SceneMenu.cs`:** `LoadScene(string)` lädt die Szene per `SceneManager.LoadSceneAsync`. Die Buttons rufen die Methode als persistente `onClick`-Listener auf. Beim Start stellt das Skript das Menü 0,7 m vor den Kopf in Blickrichtung, 0,15 m unter Augenhöhe. Ohne Tracking (Editor ohne Brille) wird 1,5 m Augenhöhe angenommen.
+- **Menü folgt dem Spieler (Lazy Follow):** `SceneMenu.Update()` prüft, ob der Spieler sich weggedreht hat. Das gilt, wenn der waagerechte Winkel zwischen Blickrichtung und Menü über `maxAngle` = 50° liegt. Es gilt auch, wenn er sich mehr als `maxDistance` = 1,5 m entfernt hat. Hält das länger als `delay` = 0,6 s an, gleitet das Menü in `moveDuration` = 0,5 s (SmoothStep) wieder vor den Kopf. Kleine Kopfbewegungen lassen es stehen, damit man es gut bedienen kann. Mit `followPlayer` lässt sich das Verhalten abschalten.
+  - Test im Play Mode, Kopf über den TrackingSpace gedreht bzw. verschoben: Bei 30° und 40° Abweichung blieb das Menü stehen. Bei 70° und nach 3 m seitlichem Weggehen stand es danach wieder vor dem Kopf.
+- **Build-Liste:** `Hauptmenue` (Index 0, Startszene), `BowlingVR`, `BowlingMR`, `SampleScene`. Alle sind aktiv.
+
+Test im Play Mode: keine Fehler außer der fehlenden Quest-Link-Verbindung. Im Rig sind je zwei Ray- und Poke-Interactors aktiv, für Hand und Controller. Ein `onClick` auf jedem der drei Buttons lud die richtige Szene. Die eigentliche Bedienung mit Hand und Controller ist noch nicht im Headset getestet.
+
+![Hauptmenü](Bilder/hauptmenue.png)
+
 ## Offene Punkte
+
+- **Im Headset testen:** Hauptmenü mit Händen und Controllern bedienen. In MR die Platzierung im echten Raum, Passthrough, Scene-Berechtigung und das Greifen der Kugel prüfen.
+- Aus den Szenen führt noch kein Weg zurück ins Hauptmenü. Die dreifache Menütaste lädt weiterhin die aktuelle Szene neu.
+- MR: Die manuelle Platzierung geht nur mit Controllern, mit Hand-Tracking gibt es nur die automatische Platzierung.
+- MR: Schatten von Kugel und Pins auf dem echten Boden (Passthrough Relighting mit `EffectMesh`) fehlen noch.
+- MR: Die Platzierung wird nicht gespeichert (kein Spatial Anchor), nach dem Neustart wird neu platziert.
 
 - Hand-Tracking mit der Hand Grab Pose im Headset testen.
 - Die Kugelrückholung nutzt nur `PitZone`. Die `GutterZone_*`-Trigger sind noch ohne Skript.

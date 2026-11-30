@@ -59,8 +59,7 @@ public class LaneControls : MonoBehaviour
 
     protected void Start()
     {
-        ballStartPosition = ball.position;
-        ballStartRotation = ball.rotation;
+        SaveBallStartPose();
         ballGrabbable = ball.GetComponent<Grabbable>();
 
         // Alle ISDK-Interactables der Kugel (Grab, HandGrab, DistanceGrab), um das Greifen während der Animation zu sperren.
@@ -73,6 +72,14 @@ public class LaneControls : MonoBehaviour
             Vector3 scale = sphere.transform.lossyScale;
             ballRadius = sphere.radius * Mathf.Max(scale.x, Mathf.Max(scale.y, scale.z));
         }
+    }
+
+    // Merkt sich die aktuelle Lage der Kugel als Platz auf der Ablage.
+    // In Mixed Reality nach dem Verschieben der Bahn erneut aufrufen (MRLanePlacement).
+    public void SaveBallStartPose()
+    {
+        ballStartPosition = ball.position;
+        ballStartRotation = ball.rotation;
     }
 
     protected void Update()
